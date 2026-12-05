@@ -14,7 +14,7 @@ import java.util.concurrent.LinkedBlockingQueue
 
 /**
  * Canon CCAPI по Wi-Fi (http://IP:8080/ccapi). Требует однократной активации CCAPI на камере.
- * Live view — опрос shooting/liveview/flip, настройки — shooting/settings/*.
+ * Live view — опрос shooting/liveview/flip, настройки — shooting/settings/(iso, tv, av, wb).
  */
 class CcapiSource(private val ctx: Context, private val host: String) : FrameSource {
 
