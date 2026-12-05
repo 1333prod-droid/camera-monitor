@@ -41,7 +41,7 @@ class CcapiSource(private val ctx: Context, private val host: String) : FrameSou
 
     override fun stop() {
         running = false
-        thread?.join(2500)
+        thread?.join(300)
         thread = null
         Thread {
             try {

@@ -67,6 +67,8 @@ class CanonPtpSource private constructor(
 
     @Volatile
     private var running = false
+
+    @Volatile
     private var thread: Thread? = null
     private var listener: FrameSource.Listener? = null
     private val retrySignal = Semaphore(0)
@@ -80,21 +82,28 @@ class CanonPtpSource private constructor(
     override fun start(listener: FrameSource.Listener) {
         this.listener = listener
         running = true
-        thread = Thread({ loop() }, "ptp-canon").also { it.start() }
+        // Поле thread присваиваем ДО старта: поток проверяет, что он «текущий».
+        val t = Thread({ loop() }, "ptp-canon")
+        thread = t
+        t.start()
     }
 
     override fun retry() {
         retrySignal.release()
     }
 
+    /** Мгновенный выход: не ждём камеру в UI-потоке. Старый рабочий поток сам закроет сессию и завершится. */
     override fun stop() {
         running = false
-        retrySignal.release()
-        // Закрываем сокет, чтобы рабочий поток не висел в ожидании ответа камеры.
-        if (device == null) Thread { sleepQuiet(1500); currentIp?.close() }.start()
-        thread?.join(3000)
         thread = null
+        retrySignal.release()
+        if (device == null) {
+            val ip = currentIp
+            Thread { sleepQuiet(1500); ip?.close() }.start()
+        }
     }
+
+    private fun alive() = running && Thread.currentThread() === thread
 
     override fun label(prop: CamProp, id: String) = CanonValues.label(prop, id.toIntOrNull() ?: -1)
 
@@ -121,12 +130,12 @@ class CanonPtpSource private constructor(
     private fun loop() {
         val l = listener ?: return
         var failures = 0
-        while (running) {
+        while (alive()) {
             gotLive = false
             try {
                 if (device != null) usbSession(l, device) else wifiSession(l, host ?: "")
             } catch (e: Throwable) {
-                if (!running) break
+                if (!alive()) break
                 if (gotLive) failures = 0
                 failures++
                 val msg = e.message ?: e.javaClass.simpleName
@@ -150,7 +159,7 @@ class CanonPtpSource private constructor(
                     break
                 }
                 failures = 0
-                if (running) sleepQuiet(300)
+                if (alive()) sleepQuiet(300)
             }
         }
     }
@@ -276,7 +285,7 @@ class CanonPtpSource private constructor(
         var misses = 0
         var live = false
         try {
-            while (running) {
+            while (alive()) {
                 while (true) {
                     val c = commands.poll() ?: break
                     c(ptp)

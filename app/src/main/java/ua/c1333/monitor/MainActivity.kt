@@ -32,6 +32,10 @@ class MainActivity : Activity() {
     private lateinit var eosStatus: TextView
     private var searching = false
     private var lastOpen = 0L
+    private var resumedAt = 0L
+
+    /** Нажатия сразу после возврата из монитора — это «хвост» нажатия на EXIT, их игнорируем. */
+    private fun tooSoon() = android.os.SystemClock.elapsedRealtime() - resumedAt < 800
     private val usb by lazy { getSystemService(Context.USB_SERVICE) as UsbManager }
 
     private val receiver = object : BroadcastReceiver() {
@@ -74,6 +78,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumedAt = android.os.SystemClock.elapsedRealtime()
         refreshUsb()
     }
 
@@ -120,6 +125,7 @@ class MainActivity : Activity() {
     }
 
     private fun connectUsb() {
+        if (tooSoon()) return
         val d = findCamera()
         if (d == null) {
             toast("Камера не найдена. Проверь кабель (с передачей данных) и режим USB на камере.")
@@ -146,6 +152,7 @@ class MainActivity : Activity() {
     }
 
     private fun openEos() {
+        if (tooSoon()) return
         val ip = eosField.text.toString().trim()
         if (ip.isEmpty()) {
             toast("Нажми «Найти камеру» или введи её IP")
@@ -196,6 +203,7 @@ class MainActivity : Activity() {
     }
 
     private fun openWifi() {
+        if (tooSoon()) return
         val ip = ipField.text.toString().trim()
         if (ip.isEmpty()) {
             toast("Введи IP камеры")
@@ -210,6 +218,7 @@ class MainActivity : Activity() {
     }
 
     private fun openDemo() {
+        if (tooSoon()) return
         startActivity(Intent(this, MonitorActivity::class.java).putExtra(MonitorActivity.EXTRA_MODE, "demo"))
     }
 
