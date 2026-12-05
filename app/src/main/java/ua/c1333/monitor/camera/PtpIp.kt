@@ -54,7 +54,8 @@ class PtpIp(
         }
         if (ack.type != INIT_CMD_ACK || ack.payload.size < 4) throw IOException("неожиданный ответ камеры (тип ${ack.type})")
         val connNo = u32(ack.payload, 0)
-        c.soTimeout = 6000
+        // Пока на камере открыто меню, ответы могут задерживаться на несколько секунд.
+        c.soTimeout = 20_000
 
         val e = openSocket()
         evt = e

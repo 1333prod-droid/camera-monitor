@@ -10,6 +10,7 @@ import android.os.SystemClock
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * Canon EOS через PTP — по USB-C ([device]) или по Wi-Fi в режиме «EOS Utility» ([host], PTP/IP).
@@ -44,6 +45,8 @@ class CanonPtpSource private constructor(
         const val PROP_EVF_OUTPUT = 0xD1B0
         const val PROP_EVF_MODE = 0xD1B3
         const val PROP_REC = 0xD1B8
+        const val REC_ACTIVE = 4
+        const val MAX_AUTO_RECONNECT = 5
 
         val PROP_CODES = mapOf(
             CamProp.APERTURE to 0xD101,
@@ -68,6 +71,12 @@ class CanonPtpSource private constructor(
     private var listener: FrameSource.Listener? = null
     private val retrySignal = Semaphore(0)
 
+    @Volatile
+    private var gotLive = false
+
+    @Volatile
+    private var currentIp: PtpIp? = null
+
     override fun start(listener: FrameSource.Listener) {
         this.listener = listener
         running = true
@@ -81,6 +90,8 @@ class CanonPtpSource private constructor(
     override fun stop() {
         running = false
         retrySignal.release()
+        // Закрываем сокет, чтобы рабочий поток не висел в ожидании ответа камеры.
+        if (device == null) Thread { sleepQuiet(1500); currentIp?.close() }.start()
         thread?.join(3000)
         thread = null
     }
@@ -100,7 +111,7 @@ class CanonPtpSource private constructor(
 
     override fun setRecording(on: Boolean) {
         commands.offer { ptp ->
-            if (setProp(ptp, PROP_REC, if (on) 4 else 0)) {
+            if (setProp(ptp, PROP_REC, if (on) REC_ACTIVE else 0)) {
                 state.recording = on
                 listener?.onCamState(state.snapshot())
             }
@@ -109,19 +120,36 @@ class CanonPtpSource private constructor(
 
     private fun loop() {
         val l = listener ?: return
+        var failures = 0
         while (running) {
+            gotLive = false
             try {
                 if (device != null) usbSession(l, device) else wifiSession(l, host ?: "")
             } catch (e: Throwable) {
                 if (!running) break
-                l.onStatus("Нет связи: ${e.message ?: e.javaClass.simpleName} — нажми сюда, чтобы повторить", false)
-                // Никаких автоповторов: ждём нажатия на надпись.
+                if (gotLive) failures = 0
+                failures++
+                val msg = e.message ?: e.javaClass.simpleName
+                // По Wi-Fi переподключаемся сами: камера помнит телефон, подтверждать заново не нужно.
+                if (device == null && failures <= MAX_AUTO_RECONNECT) {
+                    l.onStatus("Связь прервалась — переподключаюсь ($failures/$MAX_AUTO_RECONNECT)…", false)
+                    retrySignal.drainPermits()
+                    try {
+                        retrySignal.tryAcquire(3, TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
+                l.onStatus("Нет связи: $msg — нажми сюда, чтобы повторить", false)
+                // Дальше — только по нажатию на надпись.
                 retrySignal.drainPermits()
                 try {
                     retrySignal.acquire()
                 } catch (_: InterruptedException) {
                     break
                 }
+                failures = 0
                 if (running) sleepQuiet(300)
             }
         }
@@ -134,6 +162,7 @@ class CanonPtpSource private constructor(
         l.onStatus("Подключаюсь к $host…", false)
         EosNet.touchUpnp(ctx, host)
         val ptp = PtpIp(host, EosNet.guid(ctx), "1333 Monitor", EosNet.wifiNetwork(ctx))
+        currentIp = ptp
         try {
             ptp.connect(90_000) { l.onStatus("Подтверди подключение на экране камеры (если спросит)…", false) }
             l.onStatus("Открываю сессию…", false)
@@ -150,6 +179,7 @@ class CanonPtpSource private constructor(
             runCanon(ptp, l, 250)
         } finally {
             ptp.close()
+            if (currentIp === ptp) currentIp = null
         }
     }
 
@@ -259,18 +289,19 @@ class CanonPtpSource private constructor(
                 if (d != null && jpeg != null) {
                     if (!live) {
                         live = true
+                        gotLive = true
                         l.onStatus("Live", true)
                     }
                     misses = 0
                     l.onJpeg(d, jpeg.first, jpeg.second)
                 } else {
                     misses++
-                    if (misses % 60 == 0) {
+                    if (misses == 20) {
                         live = false
-                        l.onStatus("Нет картинки — включи видеорежим на камере", false)
-                        setProp(ptp, PROP_EVF_OUTPUT, 2)
+                        l.onStatus("Камера не отдаёт картинку — открыто меню или не видеорежим. Жду…", false)
                     }
-                    sleepQuiet(30)
+                    if (misses % 100 == 0) setProp(ptp, PROP_EVF_OUTPUT, 2)
+                    sleepQuiet(40)
                 }
 
                 val now = SystemClock.uptimeMillis()
@@ -311,7 +342,8 @@ class CanonPtpSource private constructor(
                     val code = u32(d, off + 8)
                     val v = u32(d, off + 12)
                     if (code == PROP_REC) {
-                        val rec = v != 0
+                        // 0xD1B8: 4 = идёт запись; другие ненулевые значения — ожидание/готовность.
+                        val rec = v == REC_ACTIVE
                         if (rec != state.recording) {
                             state.recording = rec
                             changed = true
