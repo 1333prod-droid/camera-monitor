@@ -28,6 +28,9 @@ class MainActivity : Activity() {
     private lateinit var usbStatus: TextView
     private lateinit var usbDot: View
     private lateinit var ipField: EditText
+    private lateinit var eosField: EditText
+    private lateinit var eosStatus: TextView
+    private var searching = false
     private var lastOpen = 0L
     private val usb by lazy { getSystemService(Context.USB_SERVICE) as UsbManager }
 
@@ -142,6 +145,56 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun openEos() {
+        val ip = eosField.text.toString().trim()
+        if (ip.isEmpty()) {
+            toast("Нажми «Найти камеру» или введи её IP")
+            return
+        }
+        getSharedPreferences("main", MODE_PRIVATE).edit().putString("eos_ip", ip).apply()
+        startActivity(
+            Intent(this, MonitorActivity::class.java)
+                .putExtra(MonitorActivity.EXTRA_MODE, "eos")
+                .putExtra(MonitorActivity.EXTRA_HOST, ip),
+        )
+    }
+
+    private fun findEos() {
+        if (searching) return
+        searching = true
+        eosStatus.text = "Ищу камеру в сети…"
+        eosStatus.setTextColor(Ui.TEXT_DIM)
+        Thread {
+            val found = try {
+                ua.c1333.monitor.camera.EosNet.discover(this)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val gw = ua.c1333.monitor.camera.EosNet.gateway(this)
+            runOnUiThread {
+                searching = false
+                when {
+                    found.isNotEmpty() -> {
+                        val f = found.first()
+                        eosField.setText(f.host)
+                        eosStatus.text = "Найдена: ${f.name} (${f.host})"
+                        eosStatus.setTextColor(Ui.GREEN)
+                    }
+                    gw != null -> {
+                        eosField.setText(gw)
+                        eosStatus.text = "Камера не ответила на поиск. Подставил IP точки доступа ($gw) — " +
+                            "если телефон подключён к Wi-Fi камеры, это и есть камера. Жми «Подключить»."
+                        eosStatus.setTextColor(0xFFFFA000.toInt())
+                    }
+                    else -> {
+                        eosStatus.text = "Телефон не подключён к Wi-Fi. Подключись к сети камеры (SSID на её экране)."
+                        eosStatus.setTextColor(0xFFFF5252.toInt())
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun openWifi() {
         val ip = ipField.text.toString().trim()
         if (ip.isEmpty()) {
@@ -195,6 +248,48 @@ class MainActivity : Activity() {
         )
         col.addView(info, Ui.lp(ctx, 20f))
 
+        // Wi-Fi EOS Utility — без регистрации.
+        val eos = Ui.card(ctx)
+        eos.addView(Ui.text(ctx, "WI-FI · EOS UTILITY · БЕЗ РЕГИСТРАЦИИ", 13f, Ui.GREEN, true).apply { letterSpacing = 0.1f })
+        eosStatus = Ui.text(ctx, "Камера: «Подключение к EOS Utility». Телефон: подключись к Wi-Fi камеры.", 14f, Ui.TEXT_DIM).apply {
+            setPadding(0, Ui.dp(ctx, 8f), 0, 0)
+        }
+        eos.addView(eosStatus)
+        eosField = EditText(ctx).apply {
+            hint = "IP камеры"
+            setHintTextColor(0xFF606066.toInt())
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+            setText(getSharedPreferences("main", MODE_PRIVATE).getString("eos_ip", ""))
+            background = Ui.rounded(ctx, 0xFF0E0E10.toInt(), 0x33FFFFFF, 14f)
+            val p = Ui.dp(ctx, 14f)
+            setPadding(p, p, p, p)
+        }
+        eos.addView(eosField, Ui.lp(ctx, 10f))
+        val eosButtons = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        eosButtons.addView(
+            Ui.bigButton(ctx, "НАЙТИ КАМЕРУ", Color.WHITE) { findEos() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = Ui.dp(ctx, 6f) },
+        )
+        eosButtons.addView(
+            Ui.bigButton(ctx, "ПОДКЛЮЧИТЬ", Ui.GREEN) { openEos() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = Ui.dp(ctx, 6f) },
+        )
+        eos.addView(eosButtons, Ui.lp(ctx, 2f))
+        eos.addView(
+            Ui.text(ctx, "Сбросить сопряжение с камерой", 13f, Ui.TEXT_DIM).apply {
+                setPadding(0, Ui.dp(ctx, 14f), 0, 0)
+                isClickable = true
+                setOnClickListener {
+                    ua.c1333.monitor.camera.EosNet.resetGuid(ctx)
+                    toast("Сопряжение сброшено. На камере удали старое устройство и добавь заново.")
+                }
+            },
+        )
+        col.addView(eos, Ui.lp(ctx))
+
         // USB-C.
         val usbCard = Ui.card(ctx)
         usbCard.addView(Ui.text(ctx, "USB-C", 13f, Ui.TEXT_DIM, true).apply { letterSpacing = 0.12f })
@@ -213,7 +308,7 @@ class MainActivity : Activity() {
 
         // Wi-Fi.
         val wifi = Ui.card(ctx)
-        wifi.addView(Ui.text(ctx, "WI-FI · CANON CCAPI", 13f, Ui.TEXT_DIM, true).apply { letterSpacing = 0.12f })
+        wifi.addView(Ui.text(ctx, "WI-FI · CANON CCAPI (НУЖНА АКТИВАЦИЯ)", 13f, Ui.TEXT_DIM, true).apply { letterSpacing = 0.12f })
         ipField = EditText(ctx).apply {
             hint = "IP камеры, например 192.168.1.20"
             setHintTextColor(0xFF606066.toInt())
@@ -238,12 +333,18 @@ class MainActivity : Activity() {
         help.addView(
             Ui.text(
                 ctx,
-                "USB-C:\n" +
+                "Wi-Fi · EOS Utility (рекомендую, без регистрации):\n" +
+                    "1. Камера: меню сети → «Функции связи» → «Подключение к EOS Utility» → OK → «Добавить устройство». " +
+                    "Камера покажет имя Wi-Fi сети (SSID) и пароль.\n" +
+                    "2. Телефон: подключись к этой сети. Android скажет «нет интернета» — оставайся подключённым.\n" +
+                    "3. Здесь: «Найти камеру» → «Подключить». Камера спросит подтверждение — нажми OK (только в первый раз).\n" +
+                    "4. Видеорежим и режим M — тогда работают ISO, выдержка и диафрагма.\n\n" +
+                    "USB-C:\n" +
                     "1. Меню настроек (жёлтый ключ) → «Выбор типа USB-подключения» → импорт фото / дистанционное управление. " +
                     "НЕ «Видеозвонки/стриминг»: в этом режиме камера не пишет на карту.\n" +
                     "2. Переключи камеру в видеорежим, режим M — тогда работают ISO, выдержка и диафрагма.\n" +
                     "3. Кабель USB-C ↔ USB-C с передачей данных. На вопрос Android «Открыть 1333 Monitor?» — «Всегда».\n\n" +
-                    "Wi-Fi:\n" +
+                    "Wi-Fi · CCAPI:\n" +
                     "1. Один раз активируй Canon CCAPI на камере (бесплатно, через Canon Developer).\n" +
                     "2. Камера и телефон в одной сети. IP камеры — в сетевом меню камеры.\n\n" +
                     "LUT: загрузи свой .cube (например, официальный Canon C-Log3 → BT.709) или используй встроенный.",

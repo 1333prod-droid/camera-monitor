@@ -106,8 +106,9 @@ class MonitorActivity : Activity(), FrameSource.Listener, FramePipeline.Callback
             val mgr = getSystemService(Context.USB_SERVICE) as UsbManager
             val name = intent.getStringExtra(EXTRA_DEVICE)
             val dev = mgr.deviceList[name] ?: mgr.deviceList.values.firstOrNull()
-            if (dev != null) CanonPtpSource(this, dev) else null
+            if (dev != null) CanonPtpSource.usb(this, dev) else null
         }
+        "eos" -> CanonPtpSource.wifi(this, intent.getStringExtra(EXTRA_HOST) ?: "")
         "wifi" -> CcapiSource(this, intent.getStringExtra(EXTRA_HOST) ?: "192.168.1.2")
         else -> DemoSource()
     }

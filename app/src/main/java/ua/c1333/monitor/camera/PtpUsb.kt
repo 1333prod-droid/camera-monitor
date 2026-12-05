@@ -13,8 +13,7 @@ class PtpUsb(
     private val conn: UsbDeviceConnection,
     private val epIn: UsbEndpoint,
     private val epOut: UsbEndpoint,
-) {
-    class Response(val code: Int, val params: IntArray, val data: ByteArray?)
+) : PtpTransport {
 
     private var transId = 0
     private var buf = ByteArray(2 * 1024 * 1024)
@@ -24,7 +23,7 @@ class PtpUsb(
     var timeoutMs = 3000
 
     /** Следующая транзакция получит ID 0 — так требует спецификация для OpenSession. */
-    fun resetTransactionId() {
+    override fun resetTransactionId() {
         transId = -1
     }
 
@@ -45,7 +44,7 @@ class PtpUsb(
     }
 
     @Synchronized
-    fun transaction(code: Int, params: IntArray = IntArray(0), dataOut: ByteArray? = null): Response {
+    override fun transaction(code: Int, params: IntArray, dataOut: ByteArray?): PtpResponse {
         val tid = ++transId
         val cmd = ByteArray(12 + 4 * params.size)
         putHeader(cmd, 1, code, tid)
@@ -66,7 +65,7 @@ class PtpUsb(
                 2 -> data = buf.copyOfRange(12, len)
                 3 -> {
                     val n = ((len - 12) / 4).coerceIn(0, 5)
-                    return Response(u16(buf, 6), IntArray(n) { u32(buf, 12 + 4 * it) }, data)
+                    return PtpResponse(u16(buf, 6), IntArray(n) { u32(buf, 12 + 4 * it) }, data)
                 }
                 else -> Unit // событие на bulk-канале — пропускаем
             }
