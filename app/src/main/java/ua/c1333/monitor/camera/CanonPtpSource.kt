@@ -97,9 +97,13 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
         if (epIn == null || epOut == null) throw IOException("нет bulk-каналов")
 
         val conn = mgr.openDevice(device) ?: throw IOException("камера недоступна")
-        val diag = "if %d cls %d, in 0x%02X out 0x%02X".format(itf.id, itf.interfaceClass, epIn.address, epOut.address)
+        // Сначала пробуем занять интерфейс «вежливо»: если не выходит — его держит другое приложение (на Samsung это MTP Host).
+        val busy = !conn.claimInterface(itf, false)
+        val diag = "if %d cls %d, in 0x%02X out 0x%02X, %s".format(
+            itf.id, itf.interfaceClass, epIn.address, epOut.address, if (busy) "занят" else "свободен",
+        )
         try {
-            if (!conn.claimInterface(itf, true)) throw IOException("USB-интерфейс занят другим приложением")
+            if (busy && !conn.claimInterface(itf, true)) throw IOException("USB-интерфейс занят другим приложением")
             conn.setInterface(itf)
             val ptp = PtpUsb(conn, epIn, epOut)
             ptp.clearHalts()
@@ -126,7 +130,15 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
                 ptp.clearHalts()
                 ptp.drain()
             }
-            if (open == null) throw IOException("${lastError?.message ?: "нет ответа"} · $diag")
+            if (open == null) {
+                if (busy) {
+                    throw IOException(
+                        "камеру держит системное приложение MTP Host. Настройки → Приложения → системные → " +
+                            "MTP Host → Остановить, затем переподключи кабель · $diag",
+                    )
+                }
+                throw IOException("${lastError?.message ?: "нет ответа"} · $diag")
+            }
 
             ptp.transaction(OP_SET_REMOTE_MODE, intArrayOf(1))
             ptp.transaction(OP_SET_EVENT_MODE, intArrayOf(1))
