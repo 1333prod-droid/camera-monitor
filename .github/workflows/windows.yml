@@ -1,0 +1,45 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyInstaller
+        run: pip install "pyinstaller>=6,<7"
+
+      - name: Build exe
+        working-directory: windows
+        run: pyinstaller --onefile --console --name 1333-Monitor --icon icon.ico --add-data "web;web" monitor.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 1333-Monitor-Windows
+          path: windows/dist/1333-Monitor.exe
+
+      - name: Publish release "windows"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete windows --yes --cleanup-tag || true
+          gh release create windows windows/dist/1333-Monitor.exe \
+            --title "1333 Monitor для Windows (сборка ${{ github.run_number }})" \
+            --notes "Wi-Fi монитор для Canon (CCAPI). Автосборка из ${{ github.sha }}" \
+            --target ${{ github.sha }}

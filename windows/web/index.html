@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>1333 Monitor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<section id="connect">
+  <div class="wrap">
+    <header>
+      <span class="bar"></span>
+      <h1>Camera browser</h1>
+      <span class="brand">1333<br>MONITOR</span>
+    </header>
+
+    <div class="card">
+      <h2>Canon EOS R6 Mark II · Wi-Fi</h2>
+      <p class="dim">Накамерный монитор на экране ПК: LUT, зебра, false color, фокус-пикинг, гистограмма,
+        вейвформ, рамки 9:16 и управление камерой (ISO, выдержка, диафрагма, баланс белого, запись).</p>
+    </div>
+
+    <div class="card">
+      <div class="label">WI-FI · CANON CCAPI</div>
+      <div class="row">
+        <span id="dotConn" class="dot"></span>
+        <span id="connState" class="dim">Не подключено</span>
+      </div>
+      <input id="ip" type="text" placeholder="IP камеры, например 192.168.1.20" autocomplete="off" spellcheck="false">
+      <button id="btnConnect" class="big white">ПОДКЛЮЧИТЬ ПО WI-FI</button>
+    </div>
+
+    <button id="btnDemo" class="big red">ДЕМО-РЕЖИМ (БЕЗ КАМЕРЫ)</button>
+
+    <div class="card help">
+      <h3>Настройка камеры</h3>
+      <ol>
+        <li>Один раз активируй <b>Canon CCAPI</b> на камере (бесплатно, через программу Canon для разработчиков).</li>
+        <li>Подключи камеру к той же Wi-Fi сети, что и компьютер (или компьютер — к точке доступа камеры).</li>
+        <li>IP камеры смотри в её сетевых настройках, введи сюда и нажми «Подключить».</li>
+        <li>Видеорежим и режим <b>M</b> — тогда работают ISO, выдержка и диафрагма.</li>
+      </ol>
+      <h3>Горячие клавиши</h3>
+      <p class="dim keys">
+        <kbd>L</kbd> LUT · <kbd>Z</kbd> зебра · <kbd>C</kbd> false color · <kbd>P</kbd> пикинг · <kbd>M</kbd> ч/б ·
+        <kbd>G</kbd> сетка · <kbd>9</kbd> рамка · <kbd>H</kbd> скрыть панели · <kbd>F</kbd> полный экран ·
+        <kbd>Shift</kbd>+<kbd>R</kbd> запись. Правая кнопка мыши по инструменту — настройки.
+      </p>
+    </div>
+  </div>
+</section>
+
+<section id="monitor" hidden>
+  <canvas id="gl"></canvas>
+  <canvas id="ov"></canvas>
+
+  <div id="top" class="ui">
+    <span id="dot" class="dot"></span>
+    <span id="status">—</span>
+    <span id="rec" class="rec">STBY</span>
+    <span id="fps" class="dim"></span>
+    <span class="spacer"></span>
+    <span id="props"></span>
+  </div>
+
+  <div id="left" class="rail ui"></div>
+  <div id="right" class="rail ui"></div>
+</section>
+
+<div id="modal" hidden>
+  <div class="sheet">
+    <div class="title"></div>
+    <div class="body"></div>
+  </div>
+</div>
+
+<input type="file" id="lutFile" accept=".cube,.CUBE" hidden>
+
+<script src="/app.js"></script>
+</body>
+</html>

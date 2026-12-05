@@ -9,3 +9,9 @@
 - Управление: ISO, выдержка, диафрагма, баланс белого, Кельвины, REC.
 
 APK собирается автоматически в GitHub Actions при каждом пуше и публикуется в релизе `latest`.
+
+## Windows (Wi-Fi)
+
+`windows/` — версия для ПК: `1333-Monitor.exe` поднимает локальный сервер, общается с камерой по Canon CCAPI
+и открывает окно монитора (Edge/Chrome, WebGL2). Сборка — workflow «Build Windows», релиз `windows`.
+Проверка без камеры: `python windows/tools/fake_camera.py`, затем в мониторе IP `127.0.0.1`.
