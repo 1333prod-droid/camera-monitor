@@ -97,15 +97,37 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
         if (epIn == null || epOut == null) throw IOException("нет bulk-каналов")
 
         val conn = mgr.openDevice(device) ?: throw IOException("камера недоступна")
+        val diag = "if %d cls %d, in 0x%02X out 0x%02X".format(itf.id, itf.interfaceClass, epIn.address, epOut.address)
         try {
             if (!conn.claimInterface(itf, true)) throw IOException("USB-интерфейс занят другим приложением")
+            conn.setInterface(itf)
             val ptp = PtpUsb(conn, epIn, epOut)
+            ptp.clearHalts()
 
             l.onStatus("Открываю сессию…", false)
-            val open = ptp.transaction(OP_OPEN_SESSION, intArrayOf(1))
-            if (open.code != RC_OK && open.code != RC_SESSION_OPEN) {
-                throw IOException("OpenSession 0x%04X".format(open.code))
+            var open: PtpUsb.Response? = null
+            var lastError: Exception? = null
+            for (attempt in 0 until 3) {
+                try {
+                    ptp.resetTransactionId()
+                    val r = ptp.transaction(OP_OPEN_SESSION, intArrayOf(1))
+                    if (r.code == RC_OK || r.code == RC_SESSION_OPEN) {
+                        open = r
+                        break
+                    }
+                    lastError = IOException("OpenSession 0x%04X".format(r.code))
+                } catch (e: IOException) {
+                    lastError = e
+                }
+                // Сброс зависшего состояния камеры и каналов, затем повтор.
+                l.onStatus("Сброс USB и повтор (${attempt + 1}/3)…", false)
+                ptp.deviceReset(itf.id)
+                sleepQuiet(400)
+                ptp.clearHalts()
+                ptp.drain()
             }
+            if (open == null) throw IOException("${lastError?.message ?: "нет ответа"} · $diag")
+
             ptp.transaction(OP_SET_REMOTE_MODE, intArrayOf(1))
             ptp.transaction(OP_SET_EVENT_MODE, intArrayOf(1))
             repeat(3) { pollEvents(ptp) }

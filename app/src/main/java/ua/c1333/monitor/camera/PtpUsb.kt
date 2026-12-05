@@ -23,6 +23,30 @@ class PtpUsb(
     private val outPacket = epOut.maxPacketSize.coerceAtLeast(64)
     var timeoutMs = 3000
 
+    /** Следующая транзакция получит ID 0 — так требует спецификация для OpenSession. */
+    fun resetTransactionId() {
+        transId = -1
+    }
+
+    /** Снимает «залипание» (STALL) с эндпоинта: CLEAR_FEATURE(ENDPOINT_HALT). */
+    fun clearHalt(ep: UsbEndpoint): Int = conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 1000)
+
+    fun clearHalts() {
+        clearHalt(epIn)
+        clearHalt(epOut)
+    }
+
+    /** PTP class request «Device Reset» (0x66): камера сбрасывает зависшую сессию. */
+    fun deviceReset(interfaceId: Int): Int = conn.controlTransfer(0x21, 0x66, 0, interfaceId, null, 0, 2000)
+
+    /** Пытается вычитать «хвосты» прошлой сессии из входного канала. */
+    fun drain() {
+        val tmp = ByteArray(chunk)
+        for (i in 0 until 4) {
+            if (conn.bulkTransfer(epIn, tmp, tmp.size, 150) <= 0) break
+        }
+    }
+
     @Synchronized
     fun transaction(code: Int, params: IntArray = IntArray(0), dataOut: ByteArray? = null): Response {
         val tid = ++transId
@@ -64,8 +88,8 @@ class PtpUsb(
         var off = 0
         while (off < b.size) {
             val n = minOf(chunk, b.size - off)
-            val r = conn.bulkTransfer(epOut, b, off, n, timeoutMs)
-            if (r < 0) throw IOException("ошибка записи USB")
+            val r = if (off == 0) conn.bulkTransfer(epOut, b, n, timeoutMs) else conn.bulkTransfer(epOut, b, off, n, timeoutMs)
+            if (r < 0) throw IOException("ошибка записи USB (ep 0x%02X)".format(epOut.address))
             off += r
         }
         // Если длина кратна размеру пакета — нужен пакет нулевой длины.
@@ -76,10 +100,10 @@ class PtpUsb(
     private fun readContainer(): Int {
         var r = 0
         for (i in 0 until 5) {
-            r = conn.bulkTransfer(epIn, buf, 0, chunk, timeoutMs)
+            r = conn.bulkTransfer(epIn, buf, chunk, timeoutMs)
             if (r != 0) break
         }
-        if (r < 12) throw IOException("ошибка чтения USB ($r)")
+        if (r < 12) throw IOException("ошибка чтения USB ($r, ep 0x%02X)".format(epIn.address))
         val len = u32(buf, 0)
         if (len < 12 || len > 64 * 1024 * 1024) throw IOException("неверная длина PTP-пакета $len")
         if (len + chunk > buf.size) buf = buf.copyOf(len + chunk)
