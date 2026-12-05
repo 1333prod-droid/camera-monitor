@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Canon -->
+    <usb-device vendor-id="1193" />
+    <!-- Любая PTP-камера (Still Image class) -->
+    <usb-device class="6" subclass="1" protocol="1" />
+</resources>
