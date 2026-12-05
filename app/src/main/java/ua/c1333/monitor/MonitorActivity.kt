@@ -130,6 +130,11 @@ class MonitorActivity : Activity(), FrameSource.Listener, FramePipeline.Callback
         super.onPause()
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        // Монитор уже открыт — второй экземпляр и второе подключение к камере не создаём.
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemUi()
@@ -203,9 +208,10 @@ class MonitorActivity : Activity(), FrameSource.Listener, FramePipeline.Callback
         statusDot = View(this).apply { background = Ui.rounded(context, 0xFFFFA000.toInt(), 0, 5f) }
         topBar.addView(statusDot, LinearLayout.LayoutParams(Ui.dp(this, 10f), Ui.dp(this, 10f)))
         statusText = Ui.text(this, "", 13f, Color.WHITE, true).apply {
-            maxLines = 1
+            maxLines = 2
             setPadding(Ui.dp(context, 8f), 0, Ui.dp(context, 12f), 0)
         }
+        statusText.setOnClickListener { source?.retry() }
         topBar.addView(statusText, LinearLayout.LayoutParams(0, -2, 1f))
         recText = Ui.text(this, "STBY", 14f, Color.WHITE, true).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)

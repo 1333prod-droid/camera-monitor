@@ -2,10 +2,8 @@ package ua.c1333.monitor.camera
 
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
-import android.hardware.usb.UsbRequest
 import android.os.Build
 import java.io.IOException
-import java.nio.ByteBuffer
 
 /**
  * Минимальная реализация PTP (ISO 15740) поверх USB bulk-эндпоинтов.
@@ -37,9 +35,6 @@ class PtpUsb(
         clearHalt(epIn)
         clearHalt(epOut)
     }
-
-    /** PTP class request «Device Reset» (0x66): камера сбрасывает зависшую сессию. */
-    fun deviceReset(interfaceId: Int): Int = conn.controlTransfer(0x21, 0x66, 0, interfaceId, null, 0, 2000)
 
     /** Пытается вычитать «хвосты» прошлой сессии из входного канала. */
     fun drain() {
@@ -90,34 +85,12 @@ class PtpUsb(
         var off = 0
         while (off < b.size) {
             val n = minOf(chunk, b.size - off)
-            var r = if (off == 0) conn.bulkTransfer(epOut, b, n, timeoutMs) else conn.bulkTransfer(epOut, b, off, n, timeoutMs)
-            if (r < 0 && writeAsync(b, off, n)) r = n
+            val r = if (off == 0) conn.bulkTransfer(epOut, b, n, timeoutMs) else conn.bulkTransfer(epOut, b, off, n, timeoutMs)
             if (r < 0) throw IOException("ошибка записи USB (ep 0x%02X)".format(epOut.address))
             off += r
         }
         // Если длина кратна размеру пакета — нужен пакет нулевой длины.
         if (b.size % outPacket == 0) conn.bulkTransfer(epOut, b, 0, 0, timeoutMs)
-    }
-
-    /** Запасной способ записи через асинхронный UsbRequest — на части устройств он работает, когда bulkTransfer нет. */
-    private fun writeAsync(b: ByteArray, off: Int, n: Int): Boolean {
-        val req = UsbRequest()
-        if (!req.initialize(conn, epOut)) return false
-        try {
-            val bb = ByteBuffer.allocateDirect(n)
-            bb.put(b, off, n)
-            bb.flip()
-            if (!req.queue(bb)) return false
-            val done = try {
-                conn.requestWait(timeoutMs.toLong())
-            } catch (e: Exception) {
-                req.cancel()
-                null
-            }
-            return done === req && bb.position() == n
-        } finally {
-            req.close()
-        }
     }
 
     /** Читает один контейнер целиком в [buf], возвращает его длину. */

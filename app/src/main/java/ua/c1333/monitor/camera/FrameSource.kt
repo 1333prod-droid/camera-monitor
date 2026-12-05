@@ -25,6 +25,9 @@ interface FrameSource {
     fun setProperty(prop: CamProp, id: String) {}
     fun setRecording(on: Boolean) {}
 
+    /** Повторить подключение после ошибки (по нажатию пользователя). */
+    fun retry() {}
+
     /** Человекочитаемая подпись для значения. */
     fun label(prop: CamProp, id: String): String = id
 

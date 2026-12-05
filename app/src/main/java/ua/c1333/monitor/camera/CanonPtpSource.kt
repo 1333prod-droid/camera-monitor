@@ -9,6 +9,8 @@ import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * Canon EOS по USB-C через PTP: live view (GetViewFinderData), события (GetEvent)
@@ -26,6 +28,7 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
     private var running = false
     private var thread: Thread? = null
     private var listener: FrameSource.Listener? = null
+    private val retrySignal = Semaphore(0)
 
     override fun start(listener: FrameSource.Listener) {
         this.listener = listener
@@ -33,8 +36,13 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
         thread = Thread({ loop() }, "ptp-canon").also { it.start() }
     }
 
+    override fun retry() {
+        retrySignal.release()
+    }
+
     override fun stop() {
         running = false
+        retrySignal.release()
         thread?.join(2500)
         thread = null
     }
@@ -66,10 +74,17 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
         while (running) {
             try {
                 session(l)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (!running) break
-                l.onStatus("Нет связи: ${e.message ?: e.javaClass.simpleName}", false)
-                sleepQuiet(1200)
+                l.onStatus("Нет связи: ${e.message ?: e.javaClass.simpleName} — нажми сюда, чтобы повторить", false)
+                // Никаких автоповторов: камера не любит, когда её дёргают по кругу. Ждём нажатия.
+                retrySignal.drainPermits()
+                try {
+                    retrySignal.acquire()
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (running) sleepQuiet(300)
             }
         }
     }
@@ -111,7 +126,7 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
             l.onStatus("Открываю сессию…", false)
             var open: PtpUsb.Response? = null
             var lastError: Exception? = null
-            for (attempt in 0 until 3) {
+            for (attempt in 0 until 2) {
                 try {
                     ptp.resetTransactionId()
                     val r = ptp.transaction(OP_OPEN_SESSION, intArrayOf(1))
@@ -123,12 +138,13 @@ class CanonPtpSource(private val ctx: Context, private val device: UsbDevice) : 
                 } catch (e: IOException) {
                     lastError = e
                 }
-                // Сброс зависшего состояния камеры и каналов, затем повтор.
-                l.onStatus("Сброс USB и повтор (${attempt + 1}/3)…", false)
-                ptp.deviceReset(itf.id)
-                sleepQuiet(400)
-                ptp.clearHalts()
-                ptp.drain()
+                if (attempt == 0) {
+                    // Один мягкий повтор: снять STALL с каналов и вычитать хвосты. Без сброса камеры.
+                    l.onStatus("Повторная попытка…", false)
+                    sleepQuiet(500)
+                    ptp.clearHalts()
+                    ptp.drain()
+                }
             }
             if (open == null) {
                 if (busy) {

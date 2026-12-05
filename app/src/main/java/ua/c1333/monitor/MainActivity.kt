@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var usbStatus: TextView
     private lateinit var usbDot: View
     private lateinit var ipField: EditText
+    private var lastOpen = 0L
     private val usb by lazy { getSystemService(Context.USB_SERVICE) as UsbManager }
 
     private val receiver = object : BroadcastReceiver() {
@@ -131,6 +132,9 @@ class MainActivity : Activity() {
     }
 
     private fun openUsb(d: UsbDevice) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastOpen < 3000) return
+        lastOpen = now
         startActivity(
             Intent(this, MonitorActivity::class.java)
                 .putExtra(MonitorActivity.EXTRA_MODE, "usb")
